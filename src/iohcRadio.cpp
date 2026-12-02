@@ -373,10 +373,20 @@ void iohcRadio::onTxTicker(void *arg) {
     }
 
     // ⏳ Wait for TXDONE
+    // Give up after 1 s: if the chip drops back to RX in the middle of a transmission, TXDONE never
+    // arrives and the whole send queue hangs (observed on a LilyGo T3 with 9 commands queued).
+    // Moving on lets the next repeat send the packet again.
+    static int64_t txWaitSince = 0;
     if (!radio->txComplete) {
-        ets_printf("TX: Waiting for TXDONE... (state=%s)\n", radioStateToString(radio->radioState));
-        return;
+        const int64_t now = esp_timer_get_time();
+        if (!txWaitSince) txWaitSince = now;
+        if (now - txWaitSince < 1000000) {
+            ets_printf("TX: Waiting for TXDONE... (state=%s)\n", radioStateToString(radio->radioState));
+            return;
+        }
+        ets_printf("TX: TXDONE timeout, continuing with next repeat\n");
     }
+    txWaitSince = 0;
 
     // ✅ TXDONE received
     ESP_LOGD("RADIO", "TXDONE flag set, ready to send repeat or next packet.\n");
@@ -592,12 +602,15 @@ bool queueCallback(IohcPacketDelegate* callback, iohcPacket* packet) {
         }
 
         // Radio::clearFlags();
-        iohc->decode(true); //stats);
-        addLogMessage(String(iohc->decodeToString(true).c_str()));
-
+        // Hand the packet to the callback first, then print/log a copy: the serial decode output
+        // takes ~13 ms at 115200 baud and delayed time-critical 2W answers (challenge response).
+        auto *logCopy = new iohcPacket(*iohc);
         if (rxCB && !queueCallback(&rxCB, iohc)) {
             delete iohc;
         }
+        logCopy->decode(true); //stats);
+        addLogMessage(String(logCopy->decodeToString(true).c_str()));
+        delete logCopy;
         digitalWrite(RX_LED, false);
         return true;
     }

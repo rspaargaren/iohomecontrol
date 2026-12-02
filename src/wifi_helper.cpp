@@ -30,6 +30,17 @@
 #include <TickerUsESP32.h>
 #include <tuple>
 
+// Arduino configures 32 dynamic WiFi RX buffers of ~2.3 kB each, used even for 60-byte frames.
+// A broadcast flood on the LAN (an ARP scan from another host) drained ~74 kB of heap this way
+// (5-20 kB left within 1-2 minutes). With 16 the driver drops the excess frames instead (at most ~37 kB).
+// Hooked in via -Wl,--wrap=esp_wifi_init (platformio.ini).
+extern "C" esp_err_t __real_esp_wifi_init(const wifi_init_config_t *cfg);
+extern "C" esp_err_t __wrap_esp_wifi_init(const wifi_init_config_t *cfg) {
+    wifi_init_config_t c = *cfg;
+    c.dynamic_rx_buf_num = 16;
+    return __real_esp_wifi_init(&c);
+}
+
 const long PORTAL_TIMEOUT = 300000; // 5 minuten = 300.000 ms, used only as a fallback if NVS has no configured timeout
 const uint32_t WIFI_NOTIFY_GOT_IP = BIT0;
 const uint32_t WIFI_NOTIFY_DISCONNECTED = BIT1;
