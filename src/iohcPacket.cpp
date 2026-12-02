@@ -223,7 +223,8 @@ else _dir[0] = ' ';
         // 2W fields
         else {
             if (dataLen != 0) {
-                std::string msg_data = bitrow_to_hex_string(this->payload.buffer + 9, dataLen);
+                // CMD 0x32 carries the (encrypted) system key during 2W pairing - never print it
+                std::string msg_data = this->payload.packet.header.cmd == 0x32 ? "***" : bitrow_to_hex_string(this->payload.buffer + 9, dataLen);
                 printf(" %s", msg_data.c_str());
                 if (this->payload.packet.header.cmd == 0x00 || this->payload.packet.header.cmd == 0x01) {
                     auto main = static_cast<unsigned>((this->payload.packet.msg.p0x01_13.main) /*[0] << 8) | this->payload.packet.msg.p0x01_13.main[1]*/);
@@ -273,8 +274,8 @@ else _dir[0] = ' ';
                               ? this->buffer_length - sizeof(_header)
                               : 0;
         ss << " DATA(" << std::dec << (int)dataLen << ") ";
-        if (dataLen)
-            ss << bitrow_to_hex_string(this->payload.buffer + 9, dataLen);
+        if (dataLen) // 2W CMD 0x32 = system key transfer, keep it out of logs
+            ss << (this->payload.packet.header.cmd == 0x32 && !this->payload.packet.header.CtrlByte1.asStruct.Protocol ? "***" : bitrow_to_hex_string(this->payload.buffer + 9, dataLen));
         ss << " " << dir;
         return ss.str();
     }
