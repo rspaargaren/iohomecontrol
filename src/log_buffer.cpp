@@ -56,11 +56,18 @@ namespace {
 #endif
 }
 
+// addLogMessage is called from several tasks (radio, loop, web server, ESP_LOG hook);
+// without a lock the deque corrupts the heap.
+static SemaphoreHandle_t logLock() { static SemaphoreHandle_t m = xSemaphoreCreateMutex(); return m; }
+
 void addLogMessage(const String &msg) {
+    if (xPortInIsrContext()) return;
+    xSemaphoreTake(logLock(), portMAX_DELAY);
     if (logDeque.size() >= MAX_LOG_ENTRIES) {
         logDeque.pop_front();
     }
     logDeque.push_back(msg);
+    xSemaphoreGive(logLock());
 #if defined(WEBSERVER)
     if (shouldBroadcastLog(msg)) {
         broadcastLog(msg);
@@ -72,5 +79,8 @@ void addLogMessage(const String &msg) {
 }
 
 std::vector<String> getLogMessages() {
-    return std::vector<String>(logDeque.begin(), logDeque.end());
+    xSemaphoreTake(logLock(), portMAX_DELAY);
+    std::vector<String> v(logDeque.begin(), logDeque.end());
+    xSemaphoreGive(logLock());
+    return v;
 }
