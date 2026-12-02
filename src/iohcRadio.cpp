@@ -602,12 +602,15 @@ bool queueCallback(IohcPacketDelegate* callback, iohcPacket* packet) {
         }
 
         // Radio::clearFlags();
-        iohc->decode(true); //stats);
-        addLogMessage(String(iohc->decodeToString(true).c_str()));
-
+        // Hand the packet to the callback first, then print/log a copy: the serial decode output
+        // takes ~13 ms at 115200 baud and delayed time-critical 2W answers (challenge response).
+        auto *logCopy = new iohcPacket(*iohc);
         if (rxCB && !queueCallback(&rxCB, iohc)) {
             delete iohc;
         }
+        logCopy->decode(true); //stats);
+        addLogMessage(String(logCopy->decodeToString(true).c_str()));
+        delete logCopy;
         digitalWrite(RX_LED, false);
         return true;
     }
